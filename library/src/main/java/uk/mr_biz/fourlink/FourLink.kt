@@ -103,6 +103,12 @@ object FourLink {
     const val FOURKEYS_RELEASE_DIGEST = "3dab05fabf4fe864abae0bffa03589716eaedbd80701d1264cd802eea387947a"
 
     /**
+     * 4Usage's own release digest (owner, 2026-12-23). Package `uk.mr_biz.fourusage`; Play's app
+     * signing key is this one, so it is the digest a device sees.
+     */
+    const val FOURUSAGE_RELEASE_DIGEST = "813c18e22bb8166e32499cb0bc5b41ea38100a5a6aa27710449b42b7f31a303c"
+
+    /**
      * 4Zones' own release digest (owner, 2026-10-20: the family's first app; CN=4Zones,
      * O=mr-biz apps, C=GB). From the 4Zones PM's records (10 Oct 2026): its upload key and
      * Play app signing certificate are the same value.

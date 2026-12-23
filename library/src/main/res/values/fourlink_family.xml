@@ -27,5 +27,9 @@
              reason 4Screenshots was invisible in October was that it was not.
              BOTH are listed for the changeover; the old one comes out when he has moved over. -->
         <item>3dab05fabf4fe864abae0bffa03589716eaedbd80701d1264cd802eea387947a</item>
+        <!-- 4Usage's own release certificate (owner, 2026-12-23). Package uk.mr_biz.fourusage, CN=4Usage.
+             Play's app signing key is ours: this is the digest in the Console's own statement for the
+             app, pasted by the owner, and the one the 4Zones PM read from the Play install on his S25. -->
+        <item>813c18e22bb8166e32499cb0bc5b41ea38100a5a6aa27710449b42b7f31a303c</item>
     </string-array>
 </resources>

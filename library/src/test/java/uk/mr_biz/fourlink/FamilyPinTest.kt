@@ -28,6 +28,8 @@ class FamilyPinTest {
      * is installed. One line, when he has moved over.
      */
     private val fourKeys = FourLink.FOURKEYS_RELEASE_DIGEST
+    /** 4Usage (owner, 23 Dec 2026). */
+    private val fourUsage = FourLink.FOURUSAGE_RELEASE_DIGEST
     private val debug = "90a86f317bf69419e362a09e9a8de99349ba8b2d7dd3e4af341c5ffd48b7404d"
 
     private fun digestsIn(file: File): List<String> =
@@ -41,11 +43,11 @@ class FamilyPinTest {
         }.toMap()
 
     @Test fun `release trusts the release certificates and nothing else`() {
-        assertEquals(listOf(fourZones, release, fourTasks, fourHome, fourScreenshots, fourPdfs, fourStreamDeck, fourKeys), digestsIn(defining().getValue("main")))
+        assertEquals(listOf(fourZones, release, fourTasks, fourHome, fourScreenshots, fourPdfs, fourStreamDeck, fourKeys, fourUsage), digestsIn(defining().getValue("main")))
     }
 
     @Test fun `debug adds the workstation debug certificate and keeps the release ones`() {
-        assertEquals(listOf(fourZones, release, fourTasks, fourHome, fourScreenshots, fourPdfs, fourStreamDeck, fourKeys, debug), digestsIn(defining().getValue("debug")))
+        assertEquals(listOf(fourZones, release, fourTasks, fourHome, fourScreenshots, fourPdfs, fourStreamDeck, fourKeys, fourUsage, debug), digestsIn(defining().getValue("debug")))
     }
 
     @Test fun `only main and debug define the list`() {
