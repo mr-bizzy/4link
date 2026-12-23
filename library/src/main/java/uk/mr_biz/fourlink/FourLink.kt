@@ -6,9 +6,12 @@ package uk.mr_biz.fourlink
  * shipped; adding a key is fine, changing one is a new major version.
  */
 object FourLink {
-    /** The protocol version a catalogue carries, and the major a caller must know. */
-    /** 1.1: State v2 (press reserve, refusal counts, values in pings, birth and ended). Additive: majors match. */
-    const val VERSION = "1.1"
+    /**
+     * The protocol version a catalogue carries, and the major a caller must know. Additive: majors match.
+     * 1.1: State v2 (press reserve, refusal counts, values in pings, birth and ended).
+     * 1.2: cards and art (§16).
+     */
+    const val VERSION = "1.2"
     const val MAJOR = 1
 
     /** Every member's provider authority is its package name plus this. */

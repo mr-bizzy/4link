@@ -91,6 +91,9 @@ class ProviderGate(
             // §15c: state is for family only in this version, whatever a paired app's grant says.
             standing == Standing.PAIRED && functionId.startsWith(STATE_PREFIX) ->
                 Decision.Refused(ErrorCode.NOT_GRANTED, "State is shared only with this developer's own apps.")
+            // §16: so are cards and their pictures.
+            standing == Standing.PAIRED && CARD_PREFIXES.any(functionId::startsWith) ->
+                Decision.Refused(ErrorCode.NOT_GRANTED, "Cards are shared only with this developer's own apps.")
             // §15c: state.get is not counted in the 30 or 120; it has its own 120 a minute.
             functionId == State.GET ->
                 if (stateRate.allow(caller.packageName)) Decision.Allowed
@@ -130,6 +133,7 @@ class ProviderGate(
     companion object {
         const val NOT_PAIRED_SENTENCE = "This app is not paired with us. Ask the user to pair it first."
         private const val STATE_PREFIX = "state."
+        private val CARD_PREFIXES = listOf("cards.", "art.")
         const val RATE_LIMITED_SENTENCE = "Too many calls in the last minute. Try again shortly."
     }
 }

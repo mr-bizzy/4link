@@ -6,7 +6,8 @@ sealed interface InvokeResult {
     /**
      * [frame] is the reply's frame (§4a) when the function declares one: on Android a read-only
      * `android.os.SharedMemory`, laid out as [json] says. The caller owns it, closes it, and MUST NOT
-     * keep it beyond the call without its user's own action (§4a).
+     * keep it beyond the call without its user's own action (§4a). An `art.get` frame (§16c) is the
+     * provider's own artwork: it may be kept, and `FourLinkArt.read` takes its pixels and closes it.
      */
     data class Ok(val json: String, val frame: Any? = null) : InvokeResult
     /**

@@ -2,14 +2,14 @@
 package uk.mr_biz.fourlink
 
 /**
- * What a model is never offered and may never call: §15a, `icons.*` and `state.*` serve a control
- * surface, not a person's request; §3d, a function marked `"origin": "user"` runs only on the user's
- * own trigger. A caller that offers functions to a model leaves them out of what the model sees, and
+ * What a model is never offered and may never call: §15a, `icons.*`, `state.*`, `cards.*` and `art.*`
+ * serve a control surface, not a person's request; §3d, a function marked `"origin": "user"` runs only
+ * on the user's own trigger. A caller that offers functions to a model leaves them out of what the model sees, and
  * refuses to invoke one the model names anyway. [SkillPrompt] does both; a caller building its own
  * list uses these.
  */
 object Plumbing {
-    private val PREFIXES = listOf("icons.", "state.")
+    private val PREFIXES = listOf("icons.", "state.", "cards.", "art.")
 
     /** True for a function a model must never be offered or allowed to call. */
     fun isPlumbing(functionId: String): Boolean = PREFIXES.any { functionId.startsWith(it) }

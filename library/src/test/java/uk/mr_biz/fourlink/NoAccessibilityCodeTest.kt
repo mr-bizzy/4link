@@ -29,10 +29,10 @@ class NoAccessibilityCodeTest {
         assertEquals(emptyList<String>(), hits)
     }
 
-    @Test fun `the only Android entry points are the provider, the client, the pairing helper, the stores, the state and the receiver`() {
+    @Test fun `the only Android entry points are the provider, the client, the art frame, the pairing helper, the stores, the state and the receiver`() {
         val android = sources.filter { it.path.contains("/android/") }.map { it.name }.sorted()
         assertEquals(
-            listOf("FourLinkClient.kt", "FourLinkProvider.kt", "FourLinkState.kt", "FourLinkStores.kt", "PackageRemovedReceiver.kt", "PackageSigners.kt", "PairingRequest.kt"),
+            listOf("FourLinkArt.kt", "FourLinkClient.kt", "FourLinkProvider.kt", "FourLinkState.kt", "FourLinkStores.kt", "PackageRemovedReceiver.kt", "PackageSigners.kt", "PairingRequest.kt"),
             android,
         )
         // And nothing outside that folder imports android.* — the deciding code is pure.
