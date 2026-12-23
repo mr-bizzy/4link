@@ -70,6 +70,52 @@ class CardsTest {
         listOf(null, "{}", "nonsense").forEach { assertTrue(Cards.parseList(it).isEmpty()) }
     }
 
+    // ---- The list's own state key ----
+
+    private val entries = listOf(Cards.Entry("usage", "4Usage", "4usage.card"))
+    private fun json(o: Outcome) = (o as Outcome.Ok).json
+
+    @Test fun `the list's key travels beside the cards, never inside them`() {
+        val reply = json(Cards.handleList(entries, "4usage.cards"))
+        assertEquals(setOf("cards", "state"), JSONObject(reply).keys().asSequence().toSet())
+        assertEquals("4usage.cards", JSONObject(reply).get("state"))
+        assertEquals(Cards.Listing(entries, "4usage.cards"), Cards.parseListing(reply))
+        assertEquals("a 1.2 reader sees the same cards", entries, Cards.parseList(JSONObject(reply).getString("cards")))
+    }
+
+    @Test fun `an empty list keeps its key, so a surface can wait for the first card`() {
+        val reply = json(Cards.handleList(emptyList(), "4usage.cards"))
+        assertEquals("[]", JSONObject(reply).getString("cards"))
+        assertEquals(Cards.Listing(emptyList(), "4usage.cards"), Cards.parseListing(reply))
+    }
+
+    @Test fun `without a key the reply is as in 1_2`() {
+        val reply = json(Cards.handleList(entries))
+        assertEquals(setOf("cards"), JSONObject(reply).keys().asSequence().toSet())
+        assertEquals(reply, json(Cards.handleList(entries, null)))
+        val drops = mutableListOf<String>()
+        assertEquals(Cards.Listing(entries, null), Cards.parseListing(reply) { drops += it })
+        assertEquals("absent is not a drop", emptyList<String>(), drops)
+    }
+
+    @Test fun `an ill-formed list key goes and the cards stay, on both sides`() {
+        for (bad in listOf<Any>("Not A Key", "nodot", "a." + "b".repeat(39), 7, JSONObject())) {
+            val drops = mutableListOf<String>()
+            val reply = JSONObject().put("cards", Cards.listToText(entries)).put("state", bad).toString()
+            assertEquals("$bad", Cards.Listing(entries, null), Cards.parseListing(reply) { drops += it })
+            assertEquals("$bad", 1, drops.size)
+        }
+        assertEquals("a." + "b".repeat(38), Cards.parseListing(json(Cards.handleList(entries, "a." + "b".repeat(38)))).state)
+        val drops = mutableListOf<String>()
+        assertFalse(JSONObject(json(Cards.handleList(entries, "nodot") { drops += it })).has("state"))
+        assertEquals(1, drops.size)
+    }
+
+    @Test fun `a reply that cannot be read is no cards and no key`() {
+        listOf(null, "[]", "nonsense", "{}").forEach { assertEquals(Cards.Listing(), Cards.parseListing(it)) }
+        assertEquals(Cards.Listing(emptyList(), "4usage.cards"), Cards.parseListing("""{"cards":5,"state":"4usage.cards"}"""))
+    }
+
     // ---- cards.get ----
 
     @Test fun `a card survives its own text`() {
@@ -331,7 +377,8 @@ class CardsTest {
         val back = Catalogue.parse(Catalogue("x", listOf(Cards.LIST_SPEC, Cards.GET_SPEC, Cards.ART_SPEC)).toJson())!!
         assertTrue(back.dropped.isEmpty())
         assertEquals(listOf("cards.list", "cards.get", "art.get"), back.catalogue.functions.map { it.id })
-        assertTrue(back.catalogue.functions.all { it.effect == Effect.READ && it.version == "1.0" })
+        assertTrue(back.catalogue.functions.all { it.effect == Effect.READ })
+        assertEquals(listOf("1.1", "1.0", "1.0"), back.catalogue.functions.map { it.version })
         assertEquals(listOf(false, false, true), back.catalogue.functions.map { it.frame })
         assertEquals(listOf(Cards.LIST_SPEC, Cards.GET_SPEC, Cards.ART_SPEC), back.catalogue.functions)
     }
@@ -370,8 +417,8 @@ class CardsTest {
         }
     }
 
-    @Test fun `the library says 1_2, and the major still matches`() {
-        assertEquals("1.2", FourLink.VERSION)
+    @Test fun `the library says 1_3, and the major still matches`() {
+        assertEquals("1.3", FourLink.VERSION)
         assertTrue(HelloReply("x", "1.0", Standing.FAMILY).usable && HelloReply("x", FourLink.VERSION, Standing.FAMILY).usable)
     }
 }

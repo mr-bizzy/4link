@@ -1,12 +1,12 @@
 # 4Link — one interface through which our apps ask each other to do things
 
 Status: DRAFT 6, 2026-12-23. Draft 6 adds Cards (§16), library 1.2, on the owner's
-yes. Draft 5 added Links (§14), approved by the owner
+yes, and a state key for the list of cards (§16a), library 1.3. Draft 5 added Links (§14), approved by the owner
 after the 4Zones PM's review. Draft 4 added the optional `suggestion` on a
 `bad_arguments` answer (§11a), for "did you mean". Draft 3 added the date line
 in the skill prompt (§12) and licensed the library Apache-2.0. Draft 2 applied the owner's rulings
 on draft 1 (family list by build type, submodule, "Connected apps",
-command-mode trigger). Version 1.2 of the protocol, major 1 (§10).
+command-mode trigger). Version 1.3 of the protocol, major 1 (§10).
 
 ## 1. What it is
 
@@ -452,7 +452,8 @@ that form.
 - Unknown fields anywhere (catalogue, arguments, results, Bundles) are
   ignored, so a minor version can add without breaking.
 - The minor is the library's, and moves whenever what a caller can observe does. 1.1 is State v2
-  (`docs/STATE-V2-DRAFT.md`); 1.2 is cards and art (§16). The major is the same, so every 1.x reads every other.
+  (`docs/STATE-V2-DRAFT.md`); 1.2 is cards and art (§16); 1.3 is the state key for the
+  list of cards (§16a). The major is the same, so every 1.x reads every other.
 
 ## 11. Errors
 
@@ -622,7 +623,7 @@ package name with a different certificate. It lives in this repository
 (`library/`, github.com/mr-bizzy/4link, private) and member apps include it
 as a git SUBMODULE at `4link/` in their own repository (owner, 2026-10-02),
 pointing `settings.gradle` at `4link/library`. Its version is `FourLink.VERSION`,
-1.2 since cards and art (§16).
+1.3 since the state key for the list of cards (§16a).
 
 ## 14. Links
 
@@ -784,9 +785,12 @@ with none, every key the provider has. Output `{ "states": "<JSON object as text
 
     { "4dictate.mic": { "token": "listening", "extra": "4dictate.command", "seq": 41 } }
 
-`seq` starts, in each provider process, at that process's start time in milliseconds and rises
-by 1 with every change of that key (and never falls within a process, even if the clock steps
-back), so it rises across restarts too. A caller ignores a reply older than one it already has.
+`seq` starts, in each provider process, no lower than that process's start time in milliseconds, and
+rises with every change of that key (and never falls within a process, even if the clock steps
+back), so it rises across restarts too. A key's `seq` only rises, and a different `seq` means the value
+MAY have changed. A reader must not expect consecutive values: the library's store draws every key's
+`seq` from one counter, so a change of another key leaves a gap. A caller ignores a reply older than
+one it already has (a birth starts afresh, State v2 §6).
 
 Keys and extras are `<namespace>.<word>`, where the namespace is the provider's own (`4dictate`)
 and the whole is lower case letters, digits, `_` and one dot, at most 40 characters. A provider
@@ -945,7 +949,8 @@ to the card carrying the provider's colours). A link (§14) is one key, and a pi
 dress one key. None of them carries a widget. This section adds the card, and the painted picture a
 card may name.
 
-All three functions are ordinary functions in the provider's catalogue, version 1.0, effect `read`. A
+All three functions are ordinary functions in the provider's catalogue, effect `read`, version 1.0
+(`cards.list` is 1.1 since the list's own `state`, §16a). A
 provider that lacks them answers `unknown_function`, and the surface shows no card.
 
 - They are plumbing: §15a applies, so no model is offered them or may call them.
@@ -956,8 +961,11 @@ provider that lacks them answers `unknown_function`, and the surface shows no ca
 
 ### 16a. The list: `cards.list`
 
-No input. Output `{ "cards": "<JSON array as text>" }` (text, because the schema subset has no arrays,
-§3). At most 16 cards, each:
+No input. Output, with the array as text because the schema subset has no arrays (§3):
+
+    { "cards": "<JSON array as text>", "state": "4usage.cards" }
+
+At most 16 cards, each:
 
     { "id": "usage", "title": "4Usage", "state": "4usage.card" }
 
@@ -968,6 +976,22 @@ No input. Output `{ "cards": "<JSON array as text>" }` (text, because the schema
 - The array's order is the order. The reader drops an element with no usable `id` or `title`, a
   duplicate `id`, and every card after the sixteenth, each with a log line. An ill-formed `state` is
   dropped and the card kept.
+
+The `state` beside `cards` is the LIST's own key (since 1.3): optional, plain text, one of the provider's
+own state keys (§15c's name rule). A ping for it means "the LIST changed: read `cards.list` again". Why: a
+card that was off when a page opened had no key in the list, so the surface had nothing to subscribe to
+and never noticed it switched on (measured by the 4Keys team against 4Tasks 0.1.21, 2026-12-23).
+
+- The provider touches it when a card is added or removed, or when a card's `id`, `title` or `state` in
+  the list changes. It never touches it for a card's content: that is the card's own key.
+- The provider sets the key as its process starts, before any subscribe, because `state.subscribe`
+  leaves out a key the provider does not have (§15c).
+- A surface that shows, or has placed, any card of that provider subscribes to it, in the same
+  `state.subscribe` as the cards' own keys, because a new subscription replaces the last. When the list
+  has a new card, it subscribes again with that card's key too.
+- A provider SHOULD keep `cards.list` in its catalogue even while it offers no card, and answer with an
+  empty array and the list's `state`, so a surface can wait for the first one.
+- Absent or ill-formed, it is ignored and the cards are kept, and everything is as in 1.2.
 
 ### 16b. One card: `cards.get`
 

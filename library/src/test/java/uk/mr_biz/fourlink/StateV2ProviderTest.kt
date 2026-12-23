@@ -61,6 +61,16 @@ class StateV2ProviderTest {
         assertTrue(SeqFloor(disk, startMs = 7L).next() > 7L)
     }
 
+    @Test fun `a key's seq only rises, with gaps when another key changed between`() {
+        val s = StateStore("4home", 1_000L, seqs = SeqFloor(MemoryStorage(), 1_000L))
+        fun seq(key: String) = s.get(listOf(key)).getValue(key).seq
+        s.touch("4home.a"); val first = seq("4home.a")
+        s.touch("4home.b"); s.touch("4home.b")
+        assertEquals("another key's change is not this key's", first, seq("4home.a"))
+        s.touch("4home.a")
+        assertEquals("risen by more than one", first + 3, seq("4home.a"))
+    }
+
     @Test fun `a store with a floor uses it for every key`() {
         val disk = CountingStorage()
         val a = StateStore("4home", 9_000_000L, seqs = SeqFloor(disk, 9_000_000L))

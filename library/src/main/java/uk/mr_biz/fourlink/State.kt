@@ -189,7 +189,8 @@ object State {
 
 /**
  * A provider's state keys (§15c), in memory: they describe what the process is doing now. [seq] starts
- * at [processStartMs] and rises by one with each change of a key, so it keeps rising across the
+ * at [processStartMs] or above and rises with each change of a key (not by one: with a [SeqFloor] all
+ * keys share one counter), so it keeps rising across the
  * provider's restarts (ruling Q1), and stays monotonic within the process whatever the wall clock does,
  * because only the start time is read from it. Setting the same value again is no change: no new seq,
  * no ping. [onChange] hears each real change (the ping's trigger).

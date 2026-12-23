@@ -17,9 +17,13 @@ object Cards {
     const val GET = "cards.get"
     const val ART = "art.get"
     const val VERSION = "1.0"
+    /** `cards.list` alone is 1.1: its reply may carry the list's own [KEY_STATE] (§16a). */
+    const val LIST_VERSION = "1.1"
 
     const val KEY_CARDS = "cards"
     const val KEY_CARD = "card"
+    /** Beside [KEY_CARDS] in the `cards.list` reply: the state key of the LIST. */
+    const val KEY_STATE = "state"
     const val KEY_ID = "id"
 
     /** An id of a card, a picture or an action: as long as a link's (§14a). */
@@ -62,6 +66,9 @@ object Cards {
 
     /** One element of `cards.list`. A ping for [state] (§15c) means "read this card again". */
     data class Entry(val id: String, val title: String, val state: String? = null)
+
+    /** A whole `cards.list` reply. A ping for [state] (§15c) means "the LIST changed: read it again". */
+    data class Listing(val cards: List<Entry> = emptyList(), val state: String? = null)
 
     /**
      * One card. [title] is null when the provider sent none that keeps to the limits; the surface then
@@ -150,6 +157,18 @@ object Cards {
         }
         return kept(read, onDrop)
     }
+
+    /**
+     * The whole `cards.list` reply, from its [json]: the cards by [parseList]'s rules, and the list's own
+     * state key, null when the provider sent none (a 1.2 provider) or an ill-formed one.
+     */
+    fun parseListing(json: String?, onDrop: (String) -> Unit = {}): Listing {
+        val o = runCatching { JSONObject(json ?: return Listing()) }.getOrElse { onDrop("not a JSON object"); return Listing() }
+        return Listing(parseList(text(o, KEY_CARDS, "list", onDrop), onDrop), listState(text(o, KEY_STATE, "list", onDrop), onDrop))
+    }
+
+    private fun listState(key: String?, onDrop: (String) -> Unit): String? =
+        key?.takeIf { State.isName(it).also { ok -> if (!ok) onDrop("list: state dropped, cards kept") } }
 
     // ---- cards.get ----
 
@@ -382,11 +401,11 @@ object Cards {
     private val ID_INPUT = Schema.Obj(mapOf(KEY_ID to Schema.Str(maxLength = ID_MAX)), setOf(KEY_ID))
 
     val LIST_SPEC = FunctionSpec(
-        LIST, VERSION, "Cards",
+        LIST, LIST_VERSION, "Cards",
         "The cards a control surface may show for this app. Not for a person's request.",
         Effect.READ,
         Schema.NOTHING,
-        Schema.Obj(mapOf(KEY_CARDS to Schema.Str(description = "JSON array of {id, title, state}"))),
+        Schema.Obj(mapOf(KEY_CARDS to Schema.Str(description = "JSON array of {id, title, state}"), KEY_STATE to Schema.Str(description = "State key of the list itself"))),
     )
 
     val GET_SPEC = FunctionSpec(
@@ -409,8 +428,17 @@ object Cards {
     )
 
     /** The provider's `cards.list`. */
-    fun handleList(cards: List<Entry>, onDrop: (String) -> Unit = {}): Outcome =
-        Outcome.Ok(JSONObject().put(KEY_CARDS, listToText(cards, onDrop)).toString())
+    fun handleList(cards: List<Entry>, onDrop: (String) -> Unit = {}): Outcome = handleList(cards, null, onDrop)
+
+    /**
+     * The provider's `cards.list` with the list's own key [state] (§16a), also when [cards] is empty. The
+     * provider sets that key in its store as its process starts, and touches it when a card is added or
+     * removed or its id, title or state changes; never for a card's content.
+     */
+    fun handleList(cards: List<Entry>, state: String?, onDrop: (String) -> Unit = {}): Outcome = Outcome.Ok(
+        JSONObject().put(KEY_CARDS, listToText(cards, onDrop))
+            .also { o -> listState(state, onDrop)?.let { o.put(KEY_STATE, it) } }.toString(),
+    )
 
     /** The provider's `cards.get`: [card] gives the card with that id, or null for one it does not have. */
     fun handleGet(arguments: JSONObject, card: (String) -> Card?, onDrop: (String) -> Unit = {}): Outcome {
