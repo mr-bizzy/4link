@@ -997,7 +997,7 @@ reason `not_found` (§11b), not fixable.
 | `values` | 3 a row |
 | `items` | 12 |
 | `actions` | 6 |
-| the card's text | 16 KiB (16,384 bytes of UTF-8) |
+| the card's text | 64 KiB (65,536 bytes of UTF-8) |
 
 - The reader enforces the limits (§3). What is over one or ill-formed is dropped with a log line, and
   the rest is kept: a long `status` costs the status, not the card. The log line says where and why,
@@ -1007,10 +1007,10 @@ reason `not_found` (§11b), not fixable.
   `band` alone shows nothing).
 - A row's `values` are columns. A value that is dropped leaves its column blank, so the next one never
   moves into its place, and a provider may send `""` for a blank column.
-- A card whose text is over 16 KiB, or is not a JSON object, is no card. The provider answers `failed`
-  with reason `too_large` rather than send one. A card with every count and every text at its limit is
-  about 15.4 KB in plain ASCII with ids of 40 characters, and fits. With every id at 200 characters
-  (17.6 KB), or with non-ASCII text throughout, it does not, so a provider keeps its ids short.
+- A card whose text is over 64 KiB, or is not a JSON object, is no card. The provider answers `failed`
+  with reason `too_large` rather than send one. A card within the other
+  limits always fits, whatever its script (control characters apart, which have no place in a card):
+  the cap is a guard against a faulty provider.
 - `level`: 0 to 100, §15f's rule. A `level` outside it is dropped and the row kept.
 - `band`, on a row or on a section: one of four words, `go`, `watch`, `caution`, `danger`. An unknown
   band reads as none. A row's band is for its bar and figures, a section's for its `headline`.

@@ -212,42 +212,43 @@ class CardsTest {
         listOf(null, "[]", "nonsense", "{").forEach { assertNull(Cards.parse(it)) }
     }
 
-    @Test fun `16 KiB of text is read, one byte more is not, counted in UTF-8`() {
+    @Test fun `64 KiB of text is read, one byte more is not, counted in UTF-8`() {
         fun sized(n: Int, c: String) = """{"title":"T","x":""}""".let { base ->
             val bytes = c.toByteArray().size
             val room = n - base.length
             base.replace("\"x\":\"\"", "\"x\":\"" + c.repeat(room / bytes) + "a".repeat(room % bytes) + "\"")
         }
         for (c in listOf("a", "é", "€")) {
-            assertEquals(16_384, sized(16_384, c).toByteArray().size)
-            assertEquals("T", Cards.parse(sized(16_384, c))?.title)
+            assertEquals(65_536, sized(65_536, c).toByteArray().size)
+            assertEquals("T", Cards.parse(sized(65_536, c))?.title)
             val drops = mutableListOf<String>()
-            assertNull(Cards.parse(sized(16_385, c)) { drops += it })
-            assertEquals(listOf("card over 16384 bytes"), drops)
+            assertNull(Cards.parse(sized(65_537, c)) { drops += it })
+            assertEquals(listOf("card over 65536 bytes"), drops)
         }
     }
 
-    /** A card with every count at its limit and every text at its limit in [c]; ids of [id] characters. */
-    private fun full(c: String, id: Int) = Cards.Card(
-        c.repeat(60), c.repeat(120), Band.entries.associateWith { "#2E7D32" },
-        List(8) { Cards.Section(c.repeat(60), "p".repeat(id), c.repeat(60), List(8) { Cards.Row(c.repeat(60), List(3) { c.repeat(24) }, 33.3, Band.CAUTION) }, Band.CAUTION) },
-        Cards.Items(c.repeat(60), List(12) { c.repeat(40) }), List(6) { "$it".padEnd(id, 'a') },
+    /** A card with every count at its limit, and every text and id at its limit and made by [fill]. */
+    private fun full(fill: (Int) -> String) = Cards.Card(
+        fill(60), fill(120), Band.entries.associateWith { "#2E7D32" },
+        List(8) { Cards.Section(fill(60), fill(200), fill(60), List(8) { Cards.Row(fill(60), List(3) { fill(24) }, 33.333333333333336, Band.CAUTION) }, Band.CAUTION) },
+        Cards.Items(fill(60), List(12) { fill(40) }), List(6) { "$it" + fill(199) },
     )
 
-    /** Plain text at every limit fits with ids of 40; ids of 200, or accents throughout, do not. */
-    @Test fun `a card full to every limit fits in 16 KiB while its ids are short`() {
-        val largest = full("a", 40)
-        val text = Cards.toText(largest)!!
-        assertEquals(15_399, text.toByteArray().size)
-        assertEquals(largest, Cards.parse(text))
-        assertNull(Cards.toText(full("a", 200)))
-        assertNull(Cards.toText(full("é", 40)))
+    /** Three-byte characters throughout, ids too, and a slash in each, which Android's JSON writes as two bytes. */
+    @Test fun `the largest legal card is under the cap`() {
+        val largest = full { n -> "/" + "漢".repeat(n - 1) }
+        val drops = mutableListOf<String>()
+        val text = Cards.toText(largest) { drops += it }!!
+        assertEquals(largest, Cards.parse(text) { drops += it })
+        assertEquals(emptyList<String>(), drops)
+        val here = text.toByteArray().size
+        val onAndroid = here + text.count { it == '/' }
+        assertEquals(43_777 to 44_078, here to onAndroid)
+        assertTrue(onAndroid < Cards.CARD_BYTES_MAX)
     }
 
-    /** Every field at its limit, in three-byte characters: within each limit, and over the total. */
-    private val huge = Cards.Card(sections = (1..8).map { s ->
-        Cards.Section("€".repeat(60), "p$s", "€".repeat(60), (1..8).map { Cards.Row("€".repeat(60), List(3) { "€".repeat(24) }) })
-    })
+    /** Only control characters, six bytes each in JSON, can take a card within the other limits over the cap. */
+    private val huge = full { "\u0001".repeat(it) }
 
     @Test fun `the provider never sends a card over the size, it answers too_large`() {
         assertNull(Cards.toText(huge))

@@ -39,8 +39,8 @@ object Cards {
     const val MAX_VALUES = 3
     const val MAX_ITEMS = 12
     const val MAX_ACTIONS = 6
-    /** The card's text, in UTF-8 bytes (16 KiB). */
-    const val CARD_BYTES_MAX = 16_384
+    /** The card's text, in UTF-8 bytes (64 KiB): a guard against a faulty provider, which a card within the other limits never meets. */
+    const val CARD_BYTES_MAX = 65_536
 
     /** The four things a bar or figure may say, and the only names `bands` may colour. */
     enum class Band(val wire: String) {
