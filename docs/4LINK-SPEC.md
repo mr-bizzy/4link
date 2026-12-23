@@ -1,11 +1,12 @@
 # 4Link — one interface through which our apps ask each other to do things
 
-Status: DRAFT 5, 2026-10-20. Draft 5 adds Links (§14), approved by the owner
+Status: DRAFT 6, 2026-12-23. Draft 6 adds Cards (§16), library 1.2, on the owner's
+yes. Draft 5 added Links (§14), approved by the owner
 after the 4Zones PM's review. Draft 4 added the optional `suggestion` on a
 `bad_arguments` answer (§11a), for "did you mean". Draft 3 added the date line
 in the skill prompt (§12) and licensed the library Apache-2.0. Draft 2 applied the owner's rulings
 on draft 1 (family list by build type, submodule, "Connected apps",
-command-mode trigger). Version 1.0 of the protocol.
+command-mode trigger). Version 1.2 of the protocol, major 1 (§10).
 
 ## 1. What it is
 
@@ -270,7 +271,7 @@ and the library answers `failed` instead of passing it on.
   byte arrived, and the receiver's `mapReadWrite` was refused.
 - **The caller owns the frame it receives and closes it.**
 
-**A frame is an image of the user's screen, and two rules bind BOTH sides:**
+**A `screen.capture`-like frame is an image of the user's screen, and two rules bind BOTH sides:**
 
 1. **The provider MUST honour `FLAG_SECURE`.** A window an app has protected
    from screenshots comes out black, as it does in any screenshot. (4Zones'
@@ -282,6 +283,9 @@ and the library answers `failed` instead of passing it on.
    what the user asked, and saves it only because the user chose to (pressed
    save, accepted the picture), never by default, in a cache, or "for later".
    This rule binds the caller as much as the provider.
+
+Neither rule binds an `art.get` frame (§16c): it is the provider's own artwork, shows nothing of the
+user's screen, and may be cached.
 
 ### 4b. One retry, and only where running twice is harmless
 
@@ -447,6 +451,8 @@ that form.
   not read from a catalogue.
 - Unknown fields anywhere (catalogue, arguments, results, Bundles) are
   ignored, so a minor version can add without breaking.
+- The minor is the library's, and moves whenever what a caller can observe does. 1.1 is State v2
+  (`docs/STATE-V2-DRAFT.md`); 1.2 is cards and art (§16). The major is the same, so every 1.x reads every other.
 
 ## 11. Errors
 
@@ -615,7 +621,8 @@ behind interfaces, unit-tested on the workstation, including a spoofed
 package name with a different certificate. It lives in this repository
 (`library/`, github.com/mr-bizzy/4link, private) and member apps include it
 as a git SUBMODULE at `4link/` in their own repository (owner, 2026-10-02),
-pointing `settings.gradle` at `4link/library`.
+pointing `settings.gradle` at `4link/library`. Its version is `FourLink.VERSION`,
+1.2 since cards and art (§16).
 
 ## 14. Links
 
@@ -660,7 +667,8 @@ and `confirm` (§3b) apply exactly as they do today.
   reader drops an ill-formed `app` and keeps the link.
 - `app` is given to FAMILY callers only. A provider leaves it out of the list it gives a paired
   caller, so another developer's app never learns which apps the user has put on a Links page.
-- No bitmap and no URL, ever. The caller shows the provider's app icon unless `app` gives a
+- No bitmap and no URL, ever. A link, like a card (§16), carries at most an id and never pixels; a
+  painted picture travels only as an `art.get` frame (§16c). The caller shows the provider's app icon unless `app` gives a
   better one. (Never a bitmap in a reply: a bitmap in a
   shortcut reply crashed the caller, 4Zones L12.)
 - Order: the array's order is the order. Groups appear in the order of their first link.
@@ -717,9 +725,10 @@ Both parts are ordinary functions in the provider's catalogue. A provider that l
 
 ### 15a. Plumbing, not for a model
 
-`icons.get`, `state.get` and `state.subscribe` serve a surface, not a person's request. A caller
-that offers functions to a model (§12) leaves out every function whose id starts with `icons.`
-or `state.`, and refuses to invoke one the model names anyway.
+`icons.get`, `state.get`, `state.subscribe`, `cards.list`, `cards.get` and `art.get` (§16) serve a
+surface, not a person's request. A caller that offers functions to a model (§12) leaves out every
+function whose id starts with `icons.`, `state.`, `cards.` or `art.`, and refuses to invoke one the
+model names anyway.
 
 ### 15b. Pictures: `icons.get`
 
@@ -927,3 +936,140 @@ Play is the only way onto the owner's devices and so the way it gets measured.
   PM's.
 - 4StreamDeck: the caller, with pictures, user overrides, subscriptions and the foreground
   service. The 4Zones PM's.
+
+## 16. Cards (for control surfaces)
+
+Why: the owner wants 4Usage shown on the 4Keys page as ONE card: the whole of its widget, with its
+painted burn-speed pictures, in 4Usage's own band colours (owner, 2026-12-23: yes to the card, and yes
+to the card carrying the provider's colours). A link (§14) is one key, and a picture and a state (§15)
+dress one key. None of them carries a widget. This section adds the card, and the painted picture a
+card may name.
+
+All three functions are ordinary functions in the provider's catalogue, version 1.0, effect `read`. A
+provider that lacks them answers `unknown_function`, and the surface shows no card.
+
+- They are plumbing: §15a applies, so no model is offered them or may call them.
+- Family callers only in 1.0. A paired caller is answered `not_granted` for every function whose id
+  starts with `cards.` or `art.`, whatever its grant. What a card says about the user going to another
+  developer's app is data under P4 and needs its privacy line first.
+- They count in the caller's limit (§6), as background calls.
+
+### 16a. The list: `cards.list`
+
+No input. Output `{ "cards": "<JSON array as text>" }` (text, because the schema subset has no arrays,
+§3). At most 16 cards, each:
+
+    { "id": "usage", "title": "4Usage", "state": "4usage.card" }
+
+- `id`: as a link's id (§14a): unique within the app, at most 200 characters, never changes.
+- `title`: for people, at most 60 characters.
+- `state`: optional, one of the provider's own state keys (§15c). A ping for it means "read this card
+  again".
+- The array's order is the order. The reader drops an element with no usable `id` or `title`, a
+  duplicate `id`, and every card after the sixteenth, each with a log line. An ill-formed `state` is
+  dropped and the card kept.
+
+### 16b. One card: `cards.get`
+
+Input `{ "id": "<card id>" }`. Output `{ "card": "<JSON object as text>" }`:
+
+    { "title": "4Usage",
+      "status": "Updated 2 min ago",
+      "bands": { "go": "#2E7D32", "watch": "#F9A825", "caution": "#EF6C00", "danger": "#C62828" },
+      "sections": [ { "title": "Claude", "picture": "burn.fast", "headline": "Fast",
+                      "rows": [ { "name": "5 hours", "values": ["82%", "34.7%/h", "1h 30m"],
+                                  "level": 82, "band": "caution" } ] } ],
+      "list": { "title": "Upcoming resets", "items": ["Today 14:00", "Friday 09:00"] },
+      "actions": ["usage.refresh", "usage.open"] }
+
+Every field is optional but a row's `name`. An id the provider does not have is answered `refused` with
+reason `not_found` (§11b), not fixable.
+
+| Field | Limit |
+|---|---|
+| `title`, `status`, a section's `title` and `headline`, a row's `name`, the list's `title` | 60 characters (§14a's name) |
+| a row's value, a list item | 24 characters |
+| `picture`, an action | 200 characters (§14a's id) |
+| `sections` | 8 |
+| `rows` | 8 a section |
+| `values` | 3 a row |
+| `items` | 12 |
+| `actions` | 6 |
+| the card's text | 16 KiB (16,384 bytes of UTF-8) |
+
+- The reader enforces the limits (§3). What is over one or ill-formed is dropped with a log line, and
+  the rest is kept: a long `status` costs the status, not the card. The log line says where and why,
+  never the card's own text. Of too many, the first are kept.
+- A `title` that is missing or dropped leaves the one from `cards.list`.
+- A row with no usable `name` is dropped, and so is a section with nothing left in it.
+- A row's `values` are columns. A value that is dropped leaves its column blank, so the next one never
+  moves into its place, and a provider may send `""` for a blank column.
+- A card whose text is over 16 KiB, or is not a JSON object, is no card. The provider answers `failed`
+  with reason `too_large` rather than send one.
+- `level`: 0 to 100, §15f's rule. A `level` outside it is dropped and the row kept.
+- `band`: one of four words, `go`, `watch`, `caution`, `danger`. An unknown band reads as none.
+- `bands`: optional, a colour for each of the four words, exactly `#RRGGBB`: six hex digits of either
+  case, sRGB, no alpha, no short form, no name, no space. A surface MAY use it for THAT card's bars and
+  figures and for nothing else. For a band that is absent or ill-formed it uses its own colour.
+- **The colours are the card's exception alone.** Keys, links, `icons.get` pictures and state tokens
+  stay uncoloured, as §15b and §15f say: the surface colours them to its own scheme.
+- `picture`: an art id (§16c).
+- `actions`: LINK IDS from the same provider's `links.list` (§14), never link objects. The surface
+  takes everything about the link from the latest list (§14b), and a press is the ordinary `invoke`
+  with `origin` `"user"` (§4c). An id that is not in `links.list` is not shown.
+- A card is content, never layout: no sizes, positions, fonts or markup. Its text is plain text, shown
+  as it is, and is untrusted like every description (§8).
+- State: the provider touches the card's key when the card's CONTENT changed, not on a timer. The key
+  is a trigger (§15g) without `read`, because `cards.get` needs the card's id. The surface reads the
+  card at most once per ping, and pings already coalesce (§15c). The ping a provider sends when its
+  process starts (State v2 §6) is a ping like any other.
+
+### 16c. A painted picture: `art.get`
+
+`"frame": true` (§3c). Input `{ "id": "<art id>" }`, one picture a call. The reply carries ONE FRAME
+exactly as §4a defines it, a read-only `SharedMemory` beside the reply, described by the reply's
+`json`:
+
+    { "width": 256, "height": 256, "stride": 1024, "format": "RGBA_8888" }
+
+- Never bytes in the Bundle, and never a compressed file: the receiver decodes nothing.
+- The bytes: rows from the top, `stride` bytes from one to the next, and for each pixel red, green,
+  blue, alpha, one byte each, sRGB, the colour premultiplied by the alpha. It is what
+  `Bitmap.copyPixelsToBuffer` writes and `copyPixelsFromBuffer` reads for an `ARGB_8888` bitmap.
+- At most 256 x 256 pixels and 262,144 bytes. The reader checks the description against the cap, and
+  the frame's own size against both, BEFORE mapping it. A larger or mis-described frame is `failed` on
+  the reading side, and the surface shows the fallback below.
+- An id the provider does not have is answered `refused` with reason `not_found` (§11b), not fixable.
+- **Every art id MUST also answer in `icons.get`** with a one-path picture (§15b): the fallback for a
+  surface that cannot show a bitmap, or has not fetched it yet.
+- The caller MAY keep a picture by (package, versionCode, id), as it keeps icons, so what an id shows
+  never changes within a version of the app. A picture that differs has a different id.
+- §3c's MUST covers this function unchanged: a caller that cannot consume a frame does not list it to a
+  model or a user, and no caller lists it to a model (§15a). §4a's two rules about an image of the
+  user's screen do not apply to it.
+
+### 16d. Who does what
+
+- Library: the formats and limits (reading and building), the provider's handlers, the frame made from
+  pixels and read back into pixels, the §15a filter and the family gate, all unit-tested.
+- The provider owns its cards, its art and its band colours.
+- The surface owns the layout, which cards it shows (its own setting) and its fallback colours.
+- A surface asks the provider directly. Nothing requires a relay through another app.
+
+### 16e. Measured
+
+2026-12-23, API 36 emulator, two throwaway debug-signed apps, so two uids, on the library's own provider
+and client, twice with the same result:
+
+- `cards.list` and `cards.get` answered, and the card read back with nothing dropped.
+- A `touch` of the card's key reached the subscriber as a ping, one `cards.get` followed, and it
+  carried the new content. No further ping came in the next 1.5 s.
+- `art.get` delivered a 256 x 256 frame of random bytes, 262,144 of them, with the same SHA-256 on both
+  sides. The receiver's `mapReadWrite` was refused (`EPERM`), and so was its attempt to make the frame
+  writable again.
+- A half-transparent colour painted on a bitmap in the provider came back from the caller's bitmap as
+  the same colour.
+- A 512 x 512 frame, and one shorter than its description, were `failed` on the reading side.
+
+Not measured: real apps, a phone, a surface in the background, and a paired caller's refusal (unit
+tests only).
