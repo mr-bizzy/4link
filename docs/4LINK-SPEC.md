@@ -976,7 +976,7 @@ Input `{ "id": "<card id>" }`. Output `{ "card": "<JSON object as text>" }`:
     { "title": "4Usage",
       "status": "Updated 2 min ago",
       "bands": { "go": "#2E7D32", "watch": "#F9A825", "caution": "#EF6C00", "danger": "#C62828" },
-      "sections": [ { "title": "Claude", "picture": "burn.fast", "headline": "Fast",
+      "sections": [ { "title": "Claude", "picture": "burn.fast", "headline": "Fast", "band": "danger",
                       "rows": [ { "name": "5 hours", "values": ["82%", "34.7%/h", "1h 30m"],
                                   "level": 82, "band": "caution" } ] } ],
       "list": { "title": "Upcoming resets", "items": ["Today 14:00", "Friday 09:00"] },
@@ -987,8 +987,10 @@ reason `not_found` (§11b), not fixable.
 
 | Field | Limit |
 |---|---|
-| `title`, `status`, a section's `title` and `headline`, a row's `name`, the list's `title` | 60 characters (§14a's name) |
-| a row's value, a list item | 24 characters |
+| the card's `title`, a section's `title` and `headline`, a row's `name`, the list's `title` | 60 characters (§14a's name) |
+| `status` (a sentence) | 120 characters |
+| a row's value | 24 characters |
+| a list item | 40 characters |
 | `picture`, an action | 200 characters (§14a's id) |
 | `sections` | 8 |
 | `rows` | 8 a section |
@@ -1001,16 +1003,20 @@ reason `not_found` (§11b), not fixable.
   the rest is kept: a long `status` costs the status, not the card. The log line says where and why,
   never the card's own text. Of too many, the first are kept.
 - A `title` that is missing or dropped leaves the one from `cards.list`.
-- A row with no usable `name` is dropped, and so is a section with nothing left in it.
+- A row with no usable `name` is dropped, and so is a section with nothing left to show (a
+  `band` alone shows nothing).
 - A row's `values` are columns. A value that is dropped leaves its column blank, so the next one never
   moves into its place, and a provider may send `""` for a blank column.
 - A card whose text is over 16 KiB, or is not a JSON object, is no card. The provider answers `failed`
-  with reason `too_large` rather than send one.
+  with reason `too_large` rather than send one. A card with every count and every text at its limit is
+  about 15.4 KB in plain ASCII with ids of 40 characters, and fits. With every id at 200 characters
+  (17.6 KB), or with non-ASCII text throughout, it does not, so a provider keeps its ids short.
 - `level`: 0 to 100, §15f's rule. A `level` outside it is dropped and the row kept.
-- `band`: one of four words, `go`, `watch`, `caution`, `danger`. An unknown band reads as none.
+- `band`, on a row or on a section: one of four words, `go`, `watch`, `caution`, `danger`. An unknown
+  band reads as none. A row's band is for its bar and figures, a section's for its `headline`.
 - `bands`: optional, a colour for each of the four words, exactly `#RRGGBB`: six hex digits of either
-  case, sRGB, no alpha, no short form, no name, no space. A surface MAY use it for THAT card's bars and
-  figures and for nothing else. For a band that is absent or ill-formed it uses its own colour.
+  case, sRGB, no alpha, no short form, no name, no space. A surface MAY use it for THAT card's bars,
+  figures and section headlines, and for nothing else. For a band that is absent or ill-formed it uses its own colour.
 - **The colours are the card's exception alone.** Keys, links, `icons.get` pictures and state tokens
   stay uncoloured, as §15b and §15f say: the surface colours them to its own scheme.
 - `picture`: an art id (§16c).

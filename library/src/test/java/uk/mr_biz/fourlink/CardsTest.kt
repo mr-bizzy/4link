@@ -23,7 +23,7 @@ class CardsTest {
             Cards.Section("Claude", "burn.fast", "On course to run out", listOf(
                 Cards.Row("5 hours", listOf("82%", "34.7%/h", "1h 30m"), 82.0, Band.CAUTION),
                 Cards.Row("Week", listOf("12.5%"), 12.5, Band.GO),
-            )),
+            ), Band.DANGER),
             Cards.Section(headline = "Nothing else"),
         ),
         list = Cards.Items("Upcoming resets", listOf("Today 14:00", "Friday 09:00")),
@@ -94,11 +94,11 @@ class CardsTest {
     @Test fun `names at 60 are kept, at 61 the field goes and the rest stays`() {
         val at = "n".repeat(60)
         val over = "n".repeat(61)
-        fun with(s: String) = JSONObject().put("title", s).put("status", s)
+        fun with(s: String) = JSONObject().put("title", s)
             .put("sections", JSONArray().put(JSONObject().put("title", s).put("headline", s).put("picture", "p").put("rows", JSONArray().put(row().put("name", s)).put(row()))))
             .put("list", JSONObject().put("title", s).put("items", JSONArray().put("i")))
         assertEquals(
-            Cards.Card(at, at, sections = listOf(Cards.Section(at, "p", at, listOf(Cards.Row(at), Cards.Row("n")))), list = Cards.Items(at, listOf("i"))),
+            Cards.Card(at, sections = listOf(Cards.Section(at, "p", at, listOf(Cards.Row(at), Cards.Row("n")))), list = Cards.Items(at, listOf("i"))),
             read(with(at)),
         )
         val drops = mutableListOf<String>()
@@ -106,7 +106,7 @@ class CardsTest {
             Cards.Card(sections = listOf(Cards.Section(picture = "p", rows = listOf(Cards.Row("n")))), list = Cards.Items(null, listOf("i"))),
             read(with(over), drops),
         )
-        assertTrue(drops.toString(), drops.size >= 6)
+        assertTrue(drops.toString(), drops.size >= 5)
         assertTrue("a reason never carries the card's text", drops.none { "nnn" in it })
     }
 
@@ -125,8 +125,36 @@ class CardsTest {
         assertEquals(c, Cards.parse(Cards.toText(c)))
     }
 
-    @Test fun `a list item over 24, blank or not text is dropped, and 12 are kept`() {
-        val c = read(JSONObject().put("list", JSONObject().put("items", JSONArray().put("i".repeat(25)).put("").put(1).also { a -> (1..13).forEach { a.put("i$it") } })))
+    @Test fun `a status at 120 is kept, at 121 it goes and the card stays`() {
+        assertEquals(Cards.Card("T", "s".repeat(120)), read(JSONObject().put("title", "T").put("status", "s".repeat(120))))
+        assertEquals(Cards.Card("T"), read(JSONObject().put("title", "T").put("status", "s".repeat(121))))
+        assertEquals("s".repeat(120), Cards.parse(Cards.toText(Cards.Card(status = "s".repeat(120))))!!.status)
+        assertNull(Cards.parse(Cards.toText(Cards.Card(status = "s".repeat(121))))!!.status)
+    }
+
+    @Test fun `a list item at 40 is kept, at 41 it goes and the rest stay`() {
+        val items = listOf("i".repeat(41), "i".repeat(40), "x")
+        assertEquals(items.drop(1), read(JSONObject().put("list", JSONObject().put("items", JSONArray(items)))).list!!.items)
+        assertEquals(items.drop(1), Cards.parse(Cards.toText(Cards.Card(list = Cards.Items(items = items))))!!.list!!.items)
+    }
+
+    @Test fun `a section's band is one of the four, else none with the section kept`() {
+        fun section(band: Any?) = JSONObject().put("headline", "H").put("band", band)
+        val drops = mutableListOf<String>()
+        val c = read(JSONObject().put("sections", JSONArray(listOf("go", "watch", "caution", "danger", null, "purple", "GO", 1).map(::section))), drops)
+        assertEquals(listOf(Band.GO, Band.WATCH, Band.CAUTION, Band.DANGER, null, null, null, null), c.sections.map { it.band })
+        assertTrue(c.sections.all { it.headline == "H" })
+        assertEquals("absent is not a drop", 3, drops.size)
+        assertEquals(c, Cards.parse(Cards.toText(c)))
+        assertFalse("band" in Cards.toText(Cards.Card(sections = listOf(Cards.Section(headline = "H"))))!!)
+    }
+
+    @Test fun `a section with only a band is empty`() {
+        assertTrue(read(JSONObject().put("sections", JSONArray().put(JSONObject().put("band", "go")))).sections.isEmpty())
+    }
+
+    @Test fun `a list item over the limit, blank or not text is dropped, and 12 are kept`() {
+        val c = read(JSONObject().put("list", JSONObject().put("items", JSONArray().put("i".repeat(41)).put("").put(1).also { a -> (1..13).forEach { a.put("i$it") } })))
         assertEquals((1..12).map { "i$it" }, c.list!!.items)
     }
 
@@ -197,6 +225,23 @@ class CardsTest {
             assertNull(Cards.parse(sized(16_385, c)) { drops += it })
             assertEquals(listOf("card over 16384 bytes"), drops)
         }
+    }
+
+    /** A card with every count at its limit and every text at its limit in [c]; ids of [id] characters. */
+    private fun full(c: String, id: Int) = Cards.Card(
+        c.repeat(60), c.repeat(120), Band.entries.associateWith { "#2E7D32" },
+        List(8) { Cards.Section(c.repeat(60), "p".repeat(id), c.repeat(60), List(8) { Cards.Row(c.repeat(60), List(3) { c.repeat(24) }, 33.3, Band.CAUTION) }, Band.CAUTION) },
+        Cards.Items(c.repeat(60), List(12) { c.repeat(40) }), List(6) { "$it".padEnd(id, 'a') },
+    )
+
+    /** Plain text at every limit fits with ids of 40; ids of 200, or accents throughout, do not. */
+    @Test fun `a card full to every limit fits in 16 KiB while its ids are short`() {
+        val largest = full("a", 40)
+        val text = Cards.toText(largest)!!
+        assertEquals(15_399, text.toByteArray().size)
+        assertEquals(largest, Cards.parse(text))
+        assertNull(Cards.toText(full("a", 200)))
+        assertNull(Cards.toText(full("é", 40)))
     }
 
     /** Every field at its limit, in three-byte characters: within each limit, and over the total. */

@@ -24,10 +24,14 @@ object Cards {
 
     /** An id of a card, a picture or an action: as long as a link's (§14a). */
     const val ID_MAX = Links.ID_MAX
-    /** A title, a status, a headline, a row's name: a link's name length (§14a). */
+    /** A title, a headline, a row's name: a link's name length (§14a). */
     const val NAME_MAX = Links.NAME_MAX
-    /** One value of a row, or one item of the list. */
+    /** The card's status, which is a sentence. */
+    const val STATUS_MAX = 120
+    /** One value of a row. */
     const val VALUE_MAX = 24
+    /** One item of the list. */
+    const val ITEM_MAX = 40
 
     const val MAX_CARDS = 16
     const val MAX_SECTIONS = 8
@@ -61,8 +65,8 @@ object Cards {
 
     /**
      * One card. [title] is null when the provider sent none that keeps to the limits; the surface then
-     * has the one from `cards.list`. [bands] are the provider's own colours, for THIS card's bars and
-     * figures and nothing else (§16b). [actions] are link ids, resolved by [actionsOf].
+     * has the one from `cards.list`. [bands] are the provider's own colours, for THIS card's bars,
+     * figures and section headlines, and nothing else (§16b). [actions] are link ids, resolved by [actionsOf].
      */
     data class Card(
         val title: String? = null,
@@ -73,13 +77,20 @@ object Cards {
         val actions: List<String> = emptyList(),
     )
 
-    /** [picture] is an art id: `art.get` for the painted picture, `icons.get` for the one-path fallback. */
+    /**
+     * [picture] is an art id: `art.get` for the painted picture, `icons.get` for the one-path fallback.
+     * [band] colours the [headline], as a row's band colours the row.
+     */
     data class Section(
         val title: String? = null,
         val picture: String? = null,
         val headline: String? = null,
         val rows: List<Row> = emptyList(),
-    )
+        val band: Band? = null,
+    ) {
+        /** Nothing to show: a band alone colours nothing. */
+        internal val isEmpty: Boolean get() = title == null && picture == null && headline == null && rows.isEmpty()
+    }
 
     /** [values] are in columns, so a blank one keeps its place. [level] is 0 to 100 ([State.isLevel]). */
     data class Row(
@@ -171,7 +182,7 @@ object Cards {
      */
     fun limited(card: Card, onDrop: (String) -> Unit = {}): Card = Card(
         title = within(card.title, NAME_MAX, "title", onDrop),
-        status = within(card.status, NAME_MAX, "status", onDrop),
+        status = within(card.status, STATUS_MAX, "status", onDrop),
         bands = card.bands.filter { (band, colour) ->
             isColour(colour).also { if (!it) onDrop("bands: ${band.wire} dropped, not #RRGGBB") }
         },
@@ -181,14 +192,15 @@ object Cards {
                 picture = within(s.picture, ID_MAX, "section $i picture", onDrop),
                 headline = within(s.headline, NAME_MAX, "section $i headline", onDrop),
                 rows = s.rows.mapIndexedNotNull { j, r -> limited(r, "section $i row $j", onDrop) }.atMost(MAX_ROWS, "section $i rows", onDrop),
+                band = s.band,
             )
-            kept.takeIf { it != Section() }.also { if (it == null) onDrop("section $i dropped: empty") }
+            kept.takeIf { !it.isEmpty }.also { if (it == null) onDrop("section $i dropped: empty") }
         }.atMost(MAX_SECTIONS, "sections", onDrop),
         list = card.list?.let { l ->
             Items(
                 within(l.title, NAME_MAX, "list title", onDrop),
                 l.items.mapIndexedNotNull { i, s ->
-                    if (s.isBlank()) { onDrop("list item $i dropped: empty"); null } else within(s, VALUE_MAX, "list item $i", onDrop)
+                    if (s.isBlank()) { onDrop("list item $i dropped: empty"); null } else within(s, ITEM_MAX, "list item $i", onDrop)
                 }.atMost(MAX_ITEMS, "list items", onDrop),
             ).takeIf { it != Items() }
         },
@@ -229,6 +241,7 @@ object Cards {
         s.title?.let { o.put("title", it) }
         s.picture?.let { o.put("picture", it) }
         s.headline?.let { o.put("headline", it) }
+        s.band?.let { o.put("band", it.wire) }
         if (s.rows.isNotEmpty()) o.put("rows", JSONArray().also { a -> s.rows.forEach { a.put(json(it)) } })
     }
 
@@ -284,6 +297,7 @@ object Cards {
         return Section(
             text(o, "title", where, onDrop), text(o, "picture", where, onDrop), text(o, "headline", where, onDrop),
             objects(array(o, "rows", where, onDrop), "$where row", onDrop).map { (j, r) -> row(r, "$where row $j", onDrop) },
+            band(o, where, onDrop),
         )
     }
 
@@ -291,8 +305,12 @@ object Cards {
         text(o, "name", where, onDrop).orEmpty(),
         strings(array(o, "values", where, onDrop), "$where value", onDrop),
         o.opt("level")?.let { raw -> (raw as? Number)?.toDouble().also { if (it == null) onDrop("$where: level dropped") } },
-        o.opt("band")?.let { raw -> Band.ofWire(raw as? String).also { if (it == null) onDrop("$where: unknown band dropped") } },
+        band(o, where, onDrop),
     )
+
+    /** A section's or a row's `band`; an unknown one reads as none. */
+    private fun band(o: JSONObject, where: String, onDrop: (String) -> Unit): Band? =
+        o.opt("band")?.let { raw -> Band.ofWire(raw as? String).also { if (it == null) onDrop("$where: unknown band dropped") } }
 
     private fun objects(a: JSONArray, what: String, onDrop: (String) -> Unit): List<Pair<Int, JSONObject>> =
         (0 until a.length()).mapNotNull { i ->
