@@ -129,6 +129,21 @@ description over the limit is truncated on reading, and a function whose
 schema uses anything outside the subset is dropped from the catalogue with a
 log line.
 
+### 3e. The line a person reads (`summary`)
+
+A function that does something for a person SHOULD put one key in its result:
+
+- `summary`: a string, one line for a person, saying what was done ("Done: Put the
+  bins out. It repeats, so the next one is Thursday."). The provider words it and may
+  reword it at any time; nothing may be decided on its text. It is declared in the
+  function's `output` like any other key.
+
+A caller that shows a result to a person shows `summary` as it is, and words its own
+line only when the key is absent or blank. A reader MAY fall back to `sentence`, the
+name some providers used before this section was written; a provider that writes
+`sentence` SHOULD write `summary` as well. This names what 4Tasks and 4Home already
+do; it adds no library code and no version.
+
 ### 3b. Always confirmed (`"confirm": "always"`)
 
 A function may carry `"confirm": "always"`. A caller that lets its user skip
