@@ -28,7 +28,7 @@ class CardsTest {
         ),
         list = Cards.Items("Upcoming resets", listOf("Today 14:00", "Friday 09:00")),
         actions = listOf("usage.refresh", "usage.open"),
-        press = Cards.Press("tasks.complete", "id", "Complete"),
+        press = Cards.Press("tasks.done", "task", "Complete"),
     )
 
     private fun read(o: JSONObject, drops: MutableList<String> = mutableListOf()) = Cards.parse(o.toString()) { drops += it }!!
@@ -270,33 +270,33 @@ class CardsTest {
             read(JSONObject().put("title", "T").put("press", JSONObject().put("function", f).put("argument", a).put("label", l))).also { assertEquals("T", it.title) }.press
         val f200 = "a." + "b".repeat(198)
         assertEquals(Cards.Press(f200, "a".repeat(60), "l".repeat(24)), press(f200, "a".repeat(60), "l".repeat(24)))
-        assertEquals(Cards.Press("tasks.complete", "id"), press("tasks.complete", "id"))
-        assertEquals(Cards.Press("tasks.complete", "id"), press("tasks.complete", "id", "l".repeat(25)))
-        assertEquals(Cards.Press("tasks.complete", "id"), press("tasks.complete", "id", 5))
-        for ((f, a) in listOf(f200 + "b" to "id", "Tasks.Complete" to "id", "nodot" to "id", 5 to "id", null to "id", "a.b" to "a".repeat(61), "a.b" to "", "a.b" to null, "a.b" to 3)) {
+        assertEquals(Cards.Press("tasks.done", "task"), press("tasks.done", "task"))
+        assertEquals(Cards.Press("tasks.done", "task"), press("tasks.done", "task", "l".repeat(25)))
+        assertEquals(Cards.Press("tasks.done", "task"), press("tasks.done", "task", 5))
+        for ((f, a) in listOf(f200 + "b" to "id", "Tasks.Done" to "id", "nodot" to "id", 5 to "id", null to "id", "a.b" to "a".repeat(61), "a.b" to "", "a.b" to null, "a.b" to 3)) {
             assertNull("$f $a", press(f, a))
         }
-        assertEquals(Cards.Card("T"), read(JSONObject().put("title", "T").put("press", "tasks.complete")))
+        assertEquals(Cards.Card("T"), read(JSONObject().put("title", "T").put("press", "tasks.done")))
         assertNull(Cards.parse(Cards.toText(card.copy(press = Cards.Press("BAD", "id"))))!!.press)
     }
 
-    private fun fn(id: String = "tasks.complete", effect: Effect = Effect.CHANGE, frame: Boolean = false, required: Set<String> = emptySet(), confirm: Boolean = false) = FunctionSpec(
+    private fun fn(id: String = "tasks.done", effect: Effect = Effect.CHANGE, frame: Boolean = false, required: Set<String> = emptySet(), confirm: Boolean = false) = FunctionSpec(
         id, "2.1", "Complete", "Completes a task.", effect,
-        Schema.Obj(mapOf("id" to Schema.Str(), "number" to Schema.Num(), "title" to Schema.Str()), required), frame = frame, confirmAlways = confirm, userOnly = confirm,
+        Schema.Obj(mapOf("task" to Schema.Str(), "number" to Schema.Num(), "title" to Schema.Str()), required), frame = frame, confirmAlways = confirm, userOnly = confirm,
     )
 
     @Test fun `the pressable function comes from the catalogue, with its own effect, confirm and origin`() {
         for (e in listOf(Effect.CREATE, Effect.CHANGE, Effect.DELETE)) {
-            val f = fn(effect = e, required = setOf("id"), confirm = true)
+            val f = fn(effect = e, required = setOf("task"), confirm = true)
             assertSame(f, Cards.pressOf(card, Catalogue("4Tasks", listOf(fn("tasks.other"), f))))
         }
         assertNull(Cards.pressOf(card.copy(press = null), Catalogue("4Tasks", listOf(fn()))))
     }
 
     @Test fun `a press that may not run is ignored, with the card kept`() {
-        fun ignored(f: FunctionSpec, argument: String = "id"): String {
+        fun ignored(f: FunctionSpec, argument: String = "task"): String {
             val why = mutableListOf<String>()
-            assertNull(Cards.pressOf(card.copy(press = Cards.Press("tasks.complete", argument)), Catalogue("4Tasks", listOf(f))) { why += it })
+            assertNull(Cards.pressOf(card.copy(press = Cards.Press("tasks.done", argument)), Catalogue("4Tasks", listOf(f))) { why += it })
             return why.single()
         }
         assertTrue("catalogue" in ignored(fn("tasks.other")))
@@ -304,16 +304,16 @@ class CardsTest {
         assertTrue("frame" in ignored(fn(frame = true)))
         assertTrue("text" in ignored(fn(), "number"))
         assertTrue("text" in ignored(fn(), "missing"))
-        assertTrue("another" in ignored(fn(required = setOf("id", "title"))))
+        assertTrue("another" in ignored(fn(required = setOf("task", "title"))))
     }
 
     @Test fun `a press sends exactly the row's id, and a row without one sends nothing`() {
         val (withId, without) = card.sections[0].rows
         val a = Cards.pressArguments(card.press!!, withId)!!
-        assertEquals("""{"id":"row/5h"}""", a.toString())
-        assertNull(Validation.problem(fn(required = setOf("id")), a.toString()))
+        assertEquals("""{"task":"row/5h"}""", a.toString())
+        assertNull(Validation.problem(fn(required = setOf("task")), a.toString()))
         assertNull(Cards.pressArguments(card.press, without))
-        assertEquals(setOf("task"), Cards.pressArguments(Cards.Press("tasks.complete", "task"), withId)!!.keys().asSequence().toSet())
+        assertEquals(setOf("other"), Cards.pressArguments(Cards.Press("tasks.done", "other"), withId)!!.keys().asSequence().toSet())
     }
 
     @Test fun `without ids or a press the text is as in 1_3`() {

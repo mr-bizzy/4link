@@ -1011,7 +1011,7 @@ A card whose rows can be pressed (since 1.4) also carries a row `id` and a `pres
 
     { "title": "Today",
       "sections": [ { "rows": [ { "name": "Water the plants", "id": "1204" } ] } ],
-      "press": { "function": "tasks.complete", "argument": "id", "label": "Complete" } }
+      "press": { "function": "tasks.done", "argument": "task", "label": "Complete" } }
 
 Every field is optional but a row's `name`. An id the provider does not have is answered `refused` with
 reason `not_found` (§11b), not fixable.
@@ -1071,6 +1071,8 @@ reason `not_found` (§11b), not fixable.
   and applies §3b, §3d and its own rules for asking the user. A `press` is ignored, with the card drawn
   and no row pressable, when its function is not in the catalogue, is a `read`, carries a frame, does not
   have that argument as text, or requires another argument besides it.
+- A provider whose existing function takes its id as a number offers a function with a text id for the
+  press, marked `"origin": "user"` (§3d) so no model is offered it.
 - After a press the surface MAY mark the row as waiting. It never removes or changes a row on its own
   say: the provider changes the card and touches its key, as for any change.
 - A `press` is plumbing like the card (§15a): a model is never offered it.
