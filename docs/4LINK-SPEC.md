@@ -1,12 +1,13 @@
 # 4Link — one interface through which our apps ask each other to do things
 
-Status: DRAFT 6, 2026-12-23. Draft 6 adds Cards (§16), library 1.2, on the owner's
-yes, and a state key for the list of cards (§16a), library 1.3. Draft 5 added Links (§14), approved by the owner
+Status: DRAFT 6, 2026-12-24. Draft 6 adds Cards (§16), library 1.2, on the owner's
+yes, a state key for the list of cards (§16a), library 1.3,
+and rows that can be pressed (§16b), library 1.4, on his go of 2026-12-24. Draft 5 added Links (§14), approved by the owner
 after the 4Zones PM's review. Draft 4 added the optional `suggestion` on a
 `bad_arguments` answer (§11a), for "did you mean". Draft 3 added the date line
 in the skill prompt (§12) and licensed the library Apache-2.0. Draft 2 applied the owner's rulings
 on draft 1 (family list by build type, submodule, "Connected apps",
-command-mode trigger). Version 1.3 of the protocol, major 1 (§10).
+command-mode trigger). Version 1.4 of the protocol, major 1 (§10).
 
 ## 1. What it is
 
@@ -453,7 +454,7 @@ that form.
   ignored, so a minor version can add without breaking.
 - The minor is the library's, and moves whenever what a caller can observe does. 1.1 is State v2
   (`docs/STATE-V2-DRAFT.md`); 1.2 is cards and art (§16); 1.3 is the state key for the
-  list of cards (§16a). The major is the same, so every 1.x reads every other.
+  list of cards (§16a); 1.4 is a card's rows that can be pressed (§16b). The major is the same, so every 1.x reads every other.
 
 ## 11. Errors
 
@@ -623,7 +624,7 @@ package name with a different certificate. It lives in this repository
 (`library/`, github.com/mr-bizzy/4link, private) and member apps include it
 as a git SUBMODULE at `4link/` in their own repository (owner, 2026-10-02),
 pointing `settings.gradle` at `4link/library`. Its version is `FourLink.VERSION`,
-1.3 since the state key for the list of cards (§16a).
+1.4 since a card's rows can be pressed (§16b).
 
 ## 14. Links
 
@@ -950,7 +951,7 @@ dress one key. None of them carries a widget. This section adds the card, and th
 card may name.
 
 All three functions are ordinary functions in the provider's catalogue, effect `read`, version 1.0
-(`cards.list` is 1.1 since the list's own `state`, §16a). A
+(`cards.list` is 1.1 since the list's own `state`, §16a, and `cards.get` is 1.1 since `press`, §16b). A
 provider that lacks them answers `unknown_function`, and the surface shows no card.
 
 - They are plumbing: §15a applies, so no model is offered them or may call them.
@@ -1006,6 +1007,12 @@ Input `{ "id": "<card id>" }`. Output `{ "card": "<JSON object as text>" }`:
       "list": { "title": "Upcoming resets", "items": ["Today 14:00", "Friday 09:00"] },
       "actions": ["usage.refresh", "usage.open"] }
 
+A card whose rows can be pressed (since 1.4) also carries a row `id` and a `press`:
+
+    { "title": "Today",
+      "sections": [ { "rows": [ { "name": "Water the plants", "id": "1204" } ] } ],
+      "press": { "function": "tasks.complete", "argument": "id", "label": "Complete" } }
+
 Every field is optional but a row's `name`. An id the provider does not have is answered `refused` with
 reason `not_found` (§11b), not fixable.
 
@@ -1015,7 +1022,10 @@ reason `not_found` (§11b), not fixable.
 | `status` (a sentence) | 120 characters |
 | a row's value | 24 characters |
 | a list item | 40 characters |
-| `picture`, an action | 200 characters (§14a's id) |
+| `picture`, an action, `press`'s `function` | 200 characters (§14a's id) |
+| a row's `id` | 100 characters |
+| `press`'s `argument` | 60 characters |
+| `press`'s `label` | 24 characters |
 | `sections` | 8 |
 | `rows` | 8 a section |
 | `values` | 3 a row |
@@ -1047,6 +1057,23 @@ reason `not_found` (§11b), not fixable.
 - `actions`: LINK IDS from the same provider's `links.list` (§14), never link objects. The surface
   takes everything about the link from the latest list (§14b), and a press is the ordinary `invoke`
   with `origin` `"user"` (§4c). An id that is not in `links.list` is not shown.
+- A row's `id`: optional text, opaque to the surface. An ill-formed one is dropped and the row kept,
+  which is then not pressable. It is shorter than a link's id because 64 rows of them must fit the cap.
+- `press`: optional, one for the whole card, so every row with an `id` is pressable in the same way.
+  `function` is the id of a function in the SAME provider's catalogue, `argument` is the name of that
+  function's text argument that takes the row's `id`, and `label` is optional, the verb a surface shows
+  and uses in a question ("Complete"). There are no functions per row, so nothing floods `links.list`. A
+  `press` with an ill-formed `function` or `argument` is dropped, an ill-formed `label` alone is not its
+  end, and the card is kept.
+- A press on a row that has an `id` is the ordinary `invoke` of that function with arguments exactly
+  `{ <argument>: <row id> }` and `origin` `"user"` (§4c). Nothing else is sent.
+- The surface takes the function's effect, `confirm` and schema from the CATALOGUE, never from the card,
+  and applies §3b, §3d and its own rules for asking the user. A `press` is ignored, with the card drawn
+  and no row pressable, when its function is not in the catalogue, is a `read`, carries a frame, does not
+  have that argument as text, or requires another argument besides it.
+- After a press the surface MAY mark the row as waiting. It never removes or changes a row on its own
+  say: the provider changes the card and touches its key, as for any change.
+- A `press` is plumbing like the card (§15a): a model is never offered it.
 - A card is content, never layout: no sizes, positions, fonts or markup. Its text is plain text, shown
   as it is, and is untrusted like every description (§8).
 - State: the provider touches the card's key when the card's CONTENT changed, not on a timer. The key

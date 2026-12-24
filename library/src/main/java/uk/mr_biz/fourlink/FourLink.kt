@@ -11,8 +11,9 @@ object FourLink {
      * 1.1: State v2 (press reserve, refusal counts, values in pings, birth and ended).
      * 1.2: cards and art (§16).
      * 1.3: a state key for the list of cards (§16a).
+     * 1.4: a card's rows can be pressed (§16b).
      */
-    const val VERSION = "1.3"
+    const val VERSION = "1.4"
     const val MAJOR = 1
 
     /** Every member's provider authority is its package name plus this. */

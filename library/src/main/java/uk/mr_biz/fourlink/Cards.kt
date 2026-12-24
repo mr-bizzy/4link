@@ -19,6 +19,8 @@ object Cards {
     const val VERSION = "1.0"
     /** `cards.list` alone is 1.1: its reply may carry the list's own [KEY_STATE] (§16a). */
     const val LIST_VERSION = "1.1"
+    /** `cards.get` is 1.1: a row may carry an id, and a card a [Press] (§16b). */
+    const val GET_VERSION = "1.1"
 
     const val KEY_CARDS = "cards"
     const val KEY_CARD = "card"
@@ -36,6 +38,12 @@ object Cards {
     const val VALUE_MAX = 24
     /** One item of the list. */
     const val ITEM_MAX = 40
+    /** A row's id: shorter than [ID_MAX], because 64 of them must fit [CARD_BYTES_MAX] in any script. */
+    const val ROW_ID_MAX = 100
+    /** A [Press]: its function's id, its argument's name, its verb. */
+    const val FUNCTION_MAX = 200
+    const val ARGUMENT_MAX = 60
+    const val LABEL_MAX = 24
 
     const val MAX_CARDS = 16
     const val MAX_SECTIONS = 8
@@ -82,7 +90,14 @@ object Cards {
         val sections: List<Section> = emptyList(),
         val list: Items? = null,
         val actions: List<String> = emptyList(),
+        val press: Press? = null,
     )
+
+    /**
+     * What a press on any row with an id does (§16b): the ordinary invoke of [function], one of the same
+     * provider's own, with the row's id in its text argument [argument]. [label] is the verb to show.
+     */
+    data class Press(val function: String, val argument: String, val label: String? = null)
 
     /**
      * [picture] is an art id: `art.get` for the painted picture, `icons.get` for the one-path fallback.
@@ -105,6 +120,8 @@ object Cards {
         val values: List<String> = emptyList(),
         val level: Double? = null,
         val band: Band? = null,
+        /** Opaque to the surface: what [Press] sends. Without one, the row is not pressable. */
+        val id: String? = null,
     )
 
     data class Items(val title: String? = null, val items: List<String> = emptyList())
@@ -225,7 +242,18 @@ object Cards {
         },
         actions = card.actions.filterIndexed { i, id -> isId(id).also { if (!it) onDrop("action $i dropped: not a link id") } }
             .distinct().atMost(MAX_ACTIONS, "actions", onDrop),
+        press = card.press?.let { limited(it, onDrop) },
     )
+
+    private fun limited(p: Press, onDrop: (String) -> Unit): Press? {
+        val why = when {
+            p.function.length > FUNCTION_MAX || !FunctionSpec.ID.matches(p.function) -> "function is not a 4Link id"
+            p.argument.isBlank() || p.argument.length > ARGUMENT_MAX -> "argument is empty or over $ARGUMENT_MAX"
+            else -> return Press(p.function, p.argument, within(p.label, LABEL_MAX, "press label", onDrop))
+        }
+        onDrop("press dropped: $why")
+        return null
+    }
 
     private fun limited(r: Row, where: String, onDrop: (String) -> Unit): Row? {
         val name = within(r.name, NAME_MAX, "$where name", onDrop)
@@ -236,6 +264,7 @@ object Cards {
             r.values.atMost(MAX_VALUES, "$where values", onDrop).mapIndexed { i, v -> within(v, VALUE_MAX, "$where value $i", onDrop).orEmpty() },
             r.level?.takeIf { l -> State.isLevel(l).also { if (!it) onDrop("$where: level dropped") } },
             r.band,
+            within(r.id, ROW_ID_MAX, "$where id", onDrop),
         )
     }
 
@@ -252,6 +281,7 @@ object Cards {
         if (c.sections.isNotEmpty()) o.put("sections", JSONArray().also { a -> c.sections.forEach { a.put(json(it)) } })
         c.list?.let { l -> o.put("list", JSONObject().also { j -> l.title?.let { j.put("title", it) } }.put("items", JSONArray(l.items))) }
         if (c.actions.isNotEmpty()) o.put("actions", JSONArray(c.actions))
+        c.press?.let { p -> o.put("press", JSONObject().put("function", p.function).put("argument", p.argument).also { j -> p.label?.let { j.put("label", it) } }) }
         val text = o.toString()
         return text.takeIf(::fits).also { if (it == null) onDrop("card over $CARD_BYTES_MAX bytes") }
     }
@@ -268,6 +298,7 @@ object Cards {
         if (r.values.isNotEmpty()) o.put("values", JSONArray(r.values))
         r.level?.let { o.put("level", if (it % 1.0 == 0.0) it.toLong() else it) }
         r.band?.let { o.put("band", it.wire) }
+        r.id?.let { o.put("id", it) }
     }
 
     /** The length first: UTF-8 is never shorter than the text, so a huge text is not encoded to be refused. */
@@ -293,6 +324,10 @@ object Cards {
                         .also { if (it == null) onDrop("list dropped: not an object") }
                 },
                 actions = strings(array(o, "actions", "card", onDrop), "action", onDrop),
+                press = o.opt("press")?.let { raw ->
+                    (raw as? JSONObject)?.let { Press(text(it, "function", "press", onDrop).orEmpty(), text(it, "argument", "press", onDrop).orEmpty(), text(it, "label", "press", onDrop)) }
+                        .also { if (it == null) onDrop("press dropped: not an object") }
+                },
             ),
             onDrop,
         )
@@ -325,6 +360,7 @@ object Cards {
         strings(array(o, "values", where, onDrop), "$where value", onDrop),
         o.opt("level")?.let { raw -> (raw as? Number)?.toDouble().also { if (it == null) onDrop("$where: level dropped") } },
         band(o, where, onDrop),
+        text(o, "id", where, onDrop),
     )
 
     /** A section's or a row's `band`; an unknown one reads as none. */
@@ -347,6 +383,31 @@ object Cards {
      */
     fun actionsOf(card: Card, links: List<Links.Link>): List<Links.Link> =
         card.actions.mapNotNull { id -> links.firstOrNull { it.id == id } }
+
+    /**
+     * The function a press on [card]'s rows runs, as the same provider's [catalogue] declares it, or null
+     * when no row is pressable (§16b): no `press`, or one naming a function that is not in the catalogue,
+     * is a read, carries a frame, does not take that argument as text, or cannot run on it alone. [onIgnored]
+     * is told why. Its effect, `confirm` and `origin` come from here, never from the card: the surface asks
+     * its user by them (§3b, §3d) and invokes with [Origin.USER].
+     */
+    fun pressOf(card: Card, catalogue: Catalogue, onIgnored: (String) -> Unit = {}): FunctionSpec? {
+        val press = card.press ?: return null
+        val f = catalogue.find(press.function)
+        val why = when {
+            f == null -> "its function is not in the catalogue"
+            f.effect == Effect.READ -> "its function is a read"
+            f.frame -> "its function carries a frame"
+            f.input.properties[press.argument] !is Schema.Str -> "its argument is not a text argument of the function"
+            (f.input.required - press.argument).isNotEmpty() -> "its function requires another argument"
+            else -> return f
+        }
+        onIgnored("press ignored: $why")
+        return null
+    }
+
+    /** What a press on [row] sends: exactly the row's id in [press]'s argument. Null for a row without an id, which is not pressable. */
+    fun pressArguments(press: Press, row: Row): JSONObject? = row.id?.let { JSONObject().put(press.argument, it) }
 
     // ---- art.get ----
 
@@ -409,11 +470,11 @@ object Cards {
     )
 
     val GET_SPEC = FunctionSpec(
-        GET, VERSION, "One card",
+        GET, GET_VERSION, "One card",
         "One card's content for a control surface. Not for a person's request.",
         Effect.READ,
         ID_INPUT,
-        Schema.Obj(mapOf(KEY_CARD to Schema.Str(description = "JSON object: title, status, bands, sections, list, actions"))),
+        Schema.Obj(mapOf(KEY_CARD to Schema.Str(description = "JSON object: title, status, bands, sections, list, actions, press"))),
         reasons = listOf("not_found", "too_large"),
     )
 

@@ -21,13 +21,14 @@ class CardsTest {
         bands = mapOf(Band.GO to "#2E7D32", Band.WATCH to "#F9A825", Band.CAUTION to "#EF6C00", Band.DANGER to "#C62828"),
         sections = listOf(
             Cards.Section("Claude", "burn.fast", "On course to run out", listOf(
-                Cards.Row("5 hours", listOf("82%", "34.7%/h", "1h 30m"), 82.0, Band.CAUTION),
+                Cards.Row("5 hours", listOf("82%", "34.7%/h", "1h 30m"), 82.0, Band.CAUTION, "row/5h"),
                 Cards.Row("Week", listOf("12.5%"), 12.5, Band.GO),
             ), Band.DANGER),
             Cards.Section(headline = "Nothing else"),
         ),
         list = Cards.Items("Upcoming resets", listOf("Today 14:00", "Friday 09:00")),
         actions = listOf("usage.refresh", "usage.open"),
+        press = Cards.Press("tasks.complete", "id", "Complete"),
     )
 
     private fun read(o: JSONObject, drops: MutableList<String> = mutableListOf()) = Cards.parse(o.toString()) { drops += it }!!
@@ -254,6 +255,73 @@ class CardsTest {
         assertEquals(Cards.Card(status = "S"), c)
     }
 
+    // ---- Pressing a row ----
+
+    @Test fun `a row id at 100 is kept, else it goes and the row stays, not pressable`() {
+        val drops = mutableListOf<String>()
+        val c = read(rows(*listOf<Any>("i".repeat(100), "i".repeat(101), 7, "").map { row().put("id", it) }.toTypedArray(), row()), drops)
+        assertEquals(listOf("i".repeat(100), null, null, null, null), c.sections[0].rows.map { it.id })
+        assertEquals(2, drops.size)
+        assertNull(Cards.parse(Cards.toText(Cards.Card(sections = listOf(Cards.Section(rows = listOf(Cards.Row("a", id = "i".repeat(101))))))))!!.sections[0].rows[0].id)
+    }
+
+    @Test fun `press limits, a bad function or argument ends the press, a bad label only itself`() {
+        fun press(f: Any?, a: Any?, l: Any? = null) =
+            read(JSONObject().put("title", "T").put("press", JSONObject().put("function", f).put("argument", a).put("label", l))).also { assertEquals("T", it.title) }.press
+        val f200 = "a." + "b".repeat(198)
+        assertEquals(Cards.Press(f200, "a".repeat(60), "l".repeat(24)), press(f200, "a".repeat(60), "l".repeat(24)))
+        assertEquals(Cards.Press("tasks.complete", "id"), press("tasks.complete", "id"))
+        assertEquals(Cards.Press("tasks.complete", "id"), press("tasks.complete", "id", "l".repeat(25)))
+        assertEquals(Cards.Press("tasks.complete", "id"), press("tasks.complete", "id", 5))
+        for ((f, a) in listOf(f200 + "b" to "id", "Tasks.Complete" to "id", "nodot" to "id", 5 to "id", null to "id", "a.b" to "a".repeat(61), "a.b" to "", "a.b" to null, "a.b" to 3)) {
+            assertNull("$f $a", press(f, a))
+        }
+        assertEquals(Cards.Card("T"), read(JSONObject().put("title", "T").put("press", "tasks.complete")))
+        assertNull(Cards.parse(Cards.toText(card.copy(press = Cards.Press("BAD", "id"))))!!.press)
+    }
+
+    private fun fn(id: String = "tasks.complete", effect: Effect = Effect.CHANGE, frame: Boolean = false, required: Set<String> = emptySet(), confirm: Boolean = false) = FunctionSpec(
+        id, "2.1", "Complete", "Completes a task.", effect,
+        Schema.Obj(mapOf("id" to Schema.Str(), "number" to Schema.Num(), "title" to Schema.Str()), required), frame = frame, confirmAlways = confirm, userOnly = confirm,
+    )
+
+    @Test fun `the pressable function comes from the catalogue, with its own effect, confirm and origin`() {
+        for (e in listOf(Effect.CREATE, Effect.CHANGE, Effect.DELETE)) {
+            val f = fn(effect = e, required = setOf("id"), confirm = true)
+            assertSame(f, Cards.pressOf(card, Catalogue("4Tasks", listOf(fn("tasks.other"), f))))
+        }
+        assertNull(Cards.pressOf(card.copy(press = null), Catalogue("4Tasks", listOf(fn()))))
+    }
+
+    @Test fun `a press that may not run is ignored, with the card kept`() {
+        fun ignored(f: FunctionSpec, argument: String = "id"): String {
+            val why = mutableListOf<String>()
+            assertNull(Cards.pressOf(card.copy(press = Cards.Press("tasks.complete", argument)), Catalogue("4Tasks", listOf(f))) { why += it })
+            return why.single()
+        }
+        assertTrue("catalogue" in ignored(fn("tasks.other")))
+        assertTrue("read" in ignored(fn(effect = Effect.READ)))
+        assertTrue("frame" in ignored(fn(frame = true)))
+        assertTrue("text" in ignored(fn(), "number"))
+        assertTrue("text" in ignored(fn(), "missing"))
+        assertTrue("another" in ignored(fn(required = setOf("id", "title"))))
+    }
+
+    @Test fun `a press sends exactly the row's id, and a row without one sends nothing`() {
+        val (withId, without) = card.sections[0].rows
+        val a = Cards.pressArguments(card.press!!, withId)!!
+        assertEquals("""{"id":"row/5h"}""", a.toString())
+        assertNull(Validation.problem(fn(required = setOf("id")), a.toString()))
+        assertNull(Cards.pressArguments(card.press, without))
+        assertEquals(setOf("task"), Cards.pressArguments(Cards.Press("tasks.complete", "task"), withId)!!.keys().asSequence().toSet())
+    }
+
+    @Test fun `without ids or a press the text is as in 1_3`() {
+        val o = JSONObject(Cards.toText(Cards.Card("T", sections = listOf(Cards.Section(rows = listOf(Cards.Row("a"))))))!!)
+        assertFalse(o.has("press"))
+        assertEquals(setOf("name"), o.getJSONArray("sections").getJSONObject(0).getJSONArray("rows").getJSONObject(0).keys().asSequence().toSet())
+    }
+
     @Test fun `text that is not an object is no card`() {
         listOf(null, "[]", "nonsense", "{").forEach { assertNull(Cards.parse(it)) }
     }
@@ -276,8 +344,9 @@ class CardsTest {
     /** A card with every count at its limit, and every text and id at its limit and made by [fill]. */
     private fun full(fill: (Int) -> String) = Cards.Card(
         fill(60), fill(120), Band.entries.associateWith { "#2E7D32" },
-        List(8) { Cards.Section(fill(60), fill(200), fill(60), List(8) { Cards.Row(fill(60), List(3) { fill(24) }, 33.333333333333336, Band.CAUTION) }, Band.CAUTION) },
+        List(8) { Cards.Section(fill(60), fill(200), fill(60), List(8) { Cards.Row(fill(60), List(3) { fill(24) }, 33.333333333333336, Band.CAUTION, fill(100)) }, Band.CAUTION) },
         Cards.Items(fill(60), List(12) { fill(40) }), List(6) { "$it" + fill(199) },
+        Cards.Press("a." + "b".repeat(198), fill(60), fill(24)),
     )
 
     /** Three-byte characters throughout, ids too, and a slash in each, which Android's JSON writes as two bytes. */
@@ -289,7 +358,7 @@ class CardsTest {
         assertEquals(emptyList<String>(), drops)
         val here = text.toByteArray().size
         val onAndroid = here + text.count { it == '/' }
-        assertEquals(43_777 to 44_078, here to onAndroid)
+        assertEquals(63_858 to 64_225, here to onAndroid)
         assertTrue(onAndroid < Cards.CARD_BYTES_MAX)
     }
 
@@ -378,7 +447,7 @@ class CardsTest {
         assertTrue(back.dropped.isEmpty())
         assertEquals(listOf("cards.list", "cards.get", "art.get"), back.catalogue.functions.map { it.id })
         assertTrue(back.catalogue.functions.all { it.effect == Effect.READ })
-        assertEquals(listOf("1.1", "1.0", "1.0"), back.catalogue.functions.map { it.version })
+        assertEquals(listOf("1.1", "1.1", "1.0"), back.catalogue.functions.map { it.version })
         assertEquals(listOf(false, false, true), back.catalogue.functions.map { it.frame })
         assertEquals(listOf(Cards.LIST_SPEC, Cards.GET_SPEC, Cards.ART_SPEC), back.catalogue.functions)
     }
@@ -417,8 +486,8 @@ class CardsTest {
         }
     }
 
-    @Test fun `the library says 1_3, and the major still matches`() {
-        assertEquals("1.3", FourLink.VERSION)
+    @Test fun `the library says 1_4, and the major still matches`() {
+        assertEquals("1.4", FourLink.VERSION)
         assertTrue(HelloReply("x", "1.0", Standing.FAMILY).usable && HelloReply("x", FourLink.VERSION, Standing.FAMILY).usable)
     }
 }
